@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta property="og:url" content="https://totallynotmeme.github.io/hackcordminigame">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Hackcord intercept simulator">
+  <meta property="og:description" content="a page to practice hackcord's intercept minigame">
+  <!-- <meta property="og:image" content="https://example.com/example-image.jpg"> will add this later mb-->
+  <meta name="theme-color" content="#37ff14">
+  <meta name="color-scheme" content="dark">
+  <title>sudo hack discord</title>
+  <style>
+    body {
+      background-color: black;
+      /*overflow: hidden;*/
+    }
+    h3 {
+      text-align: center;
+    }
+    code {
+      font-family: monospace;
+      font-size: 1.5rem;
+      font-weight: bold;
+      color: #55ff55;
+      border: solid 1px #00ff00;
+      border-radius: 10px;
+      padding: 10px;
+      margin: 5px;
+      background-image: repeating-linear-gradient(0deg, #000000 0px, #000a00 5px, #000000 10px);
+    }
+    button {
+      width: 15%;
+      font-family: monospace;
+      font-size: 1rem;
+      color: #55ff55;
+      background-color: black;
+      padding: 10px;
+      margin: 10px;
+      border: solid 1px #00ff00;
+      cursor: pointer;
+      transition: 0.1s background-color;
+    }
+    button:hover {
+      background-color: #001600;
+      color: white;
+    }
+    .content {
+      white-space: pre-wrap;
+    }
+    .ref {
+      font-size: 1rem;
+      color: #227722;
+      white-space: pre-wrap;
+    }
+    #pageContainer {
+      display: grid;
+      grid-template-rows: 2fr 1fr;
+      grid-template-columns: 1fr 1fr;
+      width: 100%;
+      height: 98vh;
+    }
+    #gameCode {
+      grid-row: span 2;
+    }
+    #gameVars {}
+    #gamePorts {}
+    #buttonsContainer {
+      display: flex;
+      justify-content: center;
+    }
+    #timeTaken {
+      display: none;
+      font-size: 1.2rem;
+    }
+    #levelSelect {
+      position: fixed;
+      left: 30px;
+      bottom: 40px;
+      font-family: monospace;
+      font-size: 1.2rem;
+      font-weight: bold;
+      color: #227722;
+    }
+    input {
+      border: solid 1px #227722;
+      background: none;
+      width: 40px;
+      color: #55ff55;
+      text-align: center;
+      font-size: 1.1rem;
+    }
+  </style>
+</head>
+<body>
+  <div id="pageContainer">
+    <code id="gameCode">
+      <h3>SCANNER SCREEN</h3>
+      <p class="content">Enable javascript to play this game.</p>
+    </code>
+    <code id="gameVars">
+      <h3>DECODER SCREEN</h3>
+      <p class="content">NO PACKET VARIABLES</p>
+      <p class="ref">ROUTE.CMD REFERENCE
+
+BIND [ PORT ];    START AT THIS PORT
+HOP X;            MOVE RIGHT X PORTS
+BACK X;           MOVE LEFT X PORTS
+
+IF [ PORT ] IS "OPEN";
+                  TRUE IF THE PORT IS SHOWN
+
+PUSH;             INJECT THE PORT YOU LAND ON</p>
+    </code>
+    <code id="gamePorts">
+      <h3>INJECTOR SCREEN</h3>
+      <p class="content">OPEN PORTS  <span id="timeTaken"> [...]</span></p>
+      <div id="buttonsContainer">
+        <button>[..]</button>
+        <button>[..]</button>
+        <button>[..]</button>
+        <button>[..]</button>
+        <button>[..]</button>
+      </div>
+    </code>
+  </div>
+  <span id="levelSelect">Set difficulty (1-4): <input id="levelField"> <span id="levelSuffix"></span></span>
+
+<script>
+const gameCode = document.querySelector("#gameCode > .content");
+const gameVars = document.querySelector("#gameVars > .content");
+const gamePorts = document.getElementById("buttonsContainer");
+const gameTimer = document.getElementById("timeTaken");
+const levelField = document.getElementById("levelField");
+const levelSuffix = document.getElementById("levelSuffix");
+
+const cmds = ["HOP", "BACK"];
+
+var lvl = 1;
+levelField.value = lvl;
+
+var ports = [];
+var cursor = 0;
+var variables = {};
+var alive = false;
+var startT = null;
+
+var varsMangled = [];
+var usedMangledNames = [];
+var mangledLines = [];
+
+levelField.onchange = function (ev) {
+  lvl = levelField.value;
+  if (!lvl || isNaN(lvl)) {lvl = 1}
+  if (lvl > 100) {lvl = 100}
+  if (lvl < -10) {lvl = -10}
+  lvl = Math.floor(lvl);
+  levelField.value = lvl;
+  generate();
+  if (lvl > 10 || lvl < 0) {
+    levelSuffix.textContent = "(bruh)";
+  } else {
+    levelSuffix.textContent = "";
+  }
+}
+
+function callback(ev) {
+  if (!alive) {
+    generate();
+    return;
+  }
+  alive = false;
+  ev.target.style.backgroundColor = "#aa0000";
+  gamePorts.children[cursor].style.backgroundColor = "#00aa00";
+  var dt = new Date() - startT;
+  gameTimer.textContent = `[${Math.floor(dt / 10) / 100}s]`;
+  gameTimer.style.display = "unset";
+  if (dt > 30000) {
+    // took >30s, that's bad
+    gameTimer.style.color = "#ff5555";
+  }
+}
+for (var i of gamePorts.children) {
+  i.onclick = callback;
+}
+
+function addVar(value) {
+  var varId = Object.keys(variables).length;
+  variables[varId] = value;
+  return varId;
+}
+
+function mangleVars(amount) {
+  let options = Object.keys(variables).length;
+  let limit = Math.min(options, 250);
+  if (amount > limit) {
+    console.warn(`Tried to mangle too many variables (limit=${limit} with ${options} available, ${amount} requested)`);
+    amount = limit;
+  }
+  for (var i=0; i<amount; i++) {
+    let varId = Math.floor(Math.random() * options);
+    if (varsMangled.includes(varId)) {i--; continue}
+    
+    let mangledVar = Math.floor(Math.random() * 256).toString(16).toUpperCase().padStart(2, "0");
+    if (usedMangledNames.includes(mangledVar)) {i--; continue}
+    
+    varsMangled.push(varId);
+    usedMangledNames.push(mangledVar);
+    mangledLines.push(`$${mangledVar} = ${variables[varId]};`);
+    variables[varId] = `$${mangledVar}`
+  }
+  gameVars.textContent = mangledLines.join("\n") || "NO PACKET VARIABLES";
+}
+
+function parseAction(cmd, val) {
+  switch (cmd) {
+    case "HOP":
+      cursor += variables[val];
+      break;
+    case "BACK":
+      cursor -= variables[val];
+      break;
+    default:
+      console.error(`Invalid action ${cmd} with arg ${val}, skipping`);
+      break;
+  }
+  if (cursor < 0) {cursor += 5}
+  cursor %= 5;
+}
+
+function generate() {
+  // reset
+  ports.length = 0;
+  variables = {};
+  alive = true;
+  varsMangled.length = 0;
+  usedMangledNames.length = 0;
+  mangledLines.length = 0;
+  
+  // unconfirmed ("what the heck")
+  let vars = Math.max((lvl*lvl - lvl) / 2, 0);
+  let ifs = Math.max(lvl - 2, 0);
+  
+  // generating port names
+  while (ports.length < 5) {
+    let port = Math.floor(Math.random() * 15 + 1);
+    port = port.toString().padStart(2, "0");
+    if (ports.includes(port)) {continue}
+    ports.push(port);
+  }
+  // giving buttons [[FANCY]] {{{BRACKETS}}}
+  for (var i=0; i<5; i++) {
+    gamePorts.children[i].textContent = "[" + ports[i] + "]";
+    gamePorts.children[i].style.backgroundColor = "";
+  }
+  
+  // code generation logic
+  cursor = Math.floor(Math.random() * 5);
+  let binding = addVar("[ " + ports[cursor] + " ]");
+  let lines = [];
+  if (ifs == 0) {
+    // no if statements, only one command
+    let cmd = cmds[Math.floor(Math.random() * 2)];
+    let val = addVar(Math.floor(Math.random() * 3 + 1));
+    parseAction(cmd, val);
+    mangleVars(vars);
+    lines = [`BIND ${variables[binding]};`, `${cmd} ${variables[val]};`]
+  } else {
+    // some if statements, possibly infinitely long code
+    let queue = [];
+    queue.push(["BIND ", binding, ";"]);
+    for (var i=0; i<ifs; i++) {
+      let isTrue = Math.random() > 0.5;
+      let what
+      if (isTrue) {
+        what = "[ " + ports[Math.floor(Math.random() * 5)] + " ]";
+      } else {
+        what = ports[0]
+        while (ports.includes(what)) {
+          what = Math.floor(Math.random() * 15 + 1).toString().padStart(2, "0");
+        }
+        what = "[ " + what + " ]";
+      }
+      what = addVar(what)
+      // on true
+      let cmdTrue = cmds[Math.floor(Math.random() * 2)];
+      let valTrue = addVar(Math.floor(Math.random() * 3 + 1));
+      // on false
+      let cmdFalse = cmds[Math.floor(Math.random() * 2)];
+      let valFalse = addVar(Math.floor(Math.random() * 3 + 1));
+      if (isTrue) {parseAction(cmdTrue, valTrue)} else {parseAction(cmdFalse, valFalse)}
+      // format and push to queue
+      queue.push(["IF ", what, ` IS "OPEN";\n    ${cmdTrue} `, valTrue,
+                 `;\nELSE;\n    ${cmdFalse} `, valFalse, ";\nEND;"]);
+    }
+    mangleVars(vars);
+    // apply mangled variable names
+    for (var line of queue) {
+      for (var i=1; i<line.length; i+=2) {
+        line[i] = variables[line[i]];
+      }
+      lines.push(line.join(""));
+    }
+  }
+  lines.push("PUSH;");
+  gameCode.textContent = lines.join("\n\n");
+  // time taken thingy
+  startT = new Date();
+  gameTimer.style.display = "";
+  gameTimer.style.color = "";
+}
+
+generate();
+</script>
+
+</body>
+</html>
